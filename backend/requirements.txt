@@ -1,5 +1,5 @@
 # Versions testées avec Python 3.10 à 3.12 (voir .github/workflows/ci.yml)
-fastapi==0.162.5
+fastapi==0.165.0
 uvicorn==0.54.0
 pydantic==2.14.4
 python-dotenv==1.2.4
