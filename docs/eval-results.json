@@ -1,0 +1,46 @@
+{
+  "config": {
+    "provider": "extractive",
+    "embedder": "hashing-512",
+    "documents": 8,
+    "answerable": 24,
+    "unanswerable": 6
+  },
+  "retrieval": {
+    "BM25 only": {
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr": 1.0
+    },
+    "BM25 + vectors (RRF)": {
+      "hit@1": 0.9583333333333334,
+      "hit@3": 0.9583333333333334,
+      "hit@5": 1.0,
+      "mrr": 0.9666666666666667
+    },
+    "BM25 + vectors + rerank": {
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr": 1.0
+    }
+  },
+  "answers": {
+    "answers_with_expected_info": 0.75,
+    "sentences_supported": 1.0,
+    "quotes_verbatim": 1.0,
+    "abstain_on_unanswerable": 1.0
+  },
+  "verifier": {
+    "cases": 24,
+    "unsupported_precision": 1.0,
+    "unsupported_recall": 0.9285714285714286,
+    "misses": [
+      [
+        "missed",
+        "Le WAL empêche les lecteurs de lire pendant une écriture [1]."
+      ]
+    ]
+  }
+}

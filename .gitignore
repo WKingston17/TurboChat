@@ -2,7 +2,7 @@
 
 # Dependencies
 node_modules/
-package-lock.json
+# package-lock.json est versionné (npm ci)
 yarn.lock
 
 # Build outputs
@@ -140,3 +140,7 @@ backend/data/indices/
 
 # Personal API keys and usage data
 backend/data/turbosearch_quota.json
+
+# Environnement virtuel du Makefile
+backend/.venv/
+.pytest_cache/

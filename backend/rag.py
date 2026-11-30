@@ -11,6 +11,8 @@ Ce module fournit les fonctionnalités pour :
 """
 
 import os
+import re
+import hashlib
 import time
 import logging
 import uuid
@@ -20,25 +22,21 @@ import chromadb
 import numpy as np
 import tiktoken
 from pydantic import BaseModel
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain.vectorstores import Chroma
-from langchain.embeddings.base import Embeddings
-from langchain.document_loaders import (
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_chroma import Chroma
+from langchain_core.embeddings import Embeddings
+from langchain_community.document_loaders import (
     PyPDFLoader,
     TextLoader,
-    UnstructuredMarkdownLoader,
-    UnstructuredHTMLLoader,
+    BSHTMLLoader,
     CSVLoader,
     Docx2txtLoader
 )
 from langchain_core.documents import Document
-from langchain.retrievers import BM25Retriever, EnsembleRetriever
+from langchain_community.retrievers import BM25Retriever
+from langchain_classic.retrievers import EnsembleRetriever
 from tqdm import tqdm
 
-# Importer explicitement ces classes pour les rendre accessibles à l'importation
-# depuis d'autres modules comme app.py
-from langchain_core.documents import Document
-from langchain.vectorstores import Chroma
 
 # Configuration du logger
 logging.basicConfig(
@@ -48,13 +46,13 @@ logging.basicConfig(
 logger = logging.getLogger("turbochat-rag")
 
 # Chemins pour les données
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+from config import DATA_DIR
 DOCUMENTS_DIR = os.path.join(DATA_DIR, "documents")
 INDICES_DIR = os.path.join(DATA_DIR, "indices")
 VECTORS_DIR = os.path.join(DATA_DIR, "vectors")
 
 # Exportation des variables pour les import externes
-__all__ = ["RagSystem", "get_rag_system", "RagQuery", "RagResponse", "RagCollection", "RagDocument", "VECTORS_DIR"]
+__all__ = ["Chroma", "Document", "RagSystem", "get_rag_system", "RagQuery", "RagResponse", "RagCollection", "RagDocument", "VECTORS_DIR"]
 
 # Création des répertoires s'ils n'existent pas
 os.makedirs(DOCUMENTS_DIR, exist_ok=True)
@@ -119,9 +117,9 @@ def get_loader_for_file(file_path: str) -> Any:
     elif ext == 'txt':
         return TextLoader(file_path)
     elif ext in ['md', 'markdown']:
-        return UnstructuredMarkdownLoader(file_path)
+        return TextLoader(file_path, encoding='utf-8')
     elif ext in ['html', 'htm']:
-        return UnstructuredHTMLLoader(file_path)
+        return BSHTMLLoader(file_path)
     elif ext == 'csv':
         return CSVLoader(file_path)
     elif ext in ['doc', 'docx']:
@@ -148,18 +146,25 @@ class SimpleEmbeddings(Embeddings):
         return self._get_embedding(text)
     
     def _get_embedding(self, text: str) -> List[float]:
-        """Méthode interne de génération d'embedding simplifiée"""
-        # Hachage simple basé sur le texte
-        hash_val = hash(text) % (10**8)
-        # Convertir en une liste de valeurs pseudo-aléatoires mais déterministes
-        result = []
-        for i in range(self.dimension):
-            val = ((hash_val + i) * 1.0) / (10**8)
-            result.append(val - 0.5)  # Valeurs entre -0.5 et 0.5
-        
-        # Normaliser le vecteur
-        norm = sum(x*x for x in result) ** 0.5
-        return [x/norm for x in result]
+        """
+        Plongement lexical par hachage de mots (hashing trick).
+
+        Ce n'est pas un modèle sémantique : deux textes proches
+        ressortent s'ils partagent des mots. Le hachage passe par hashlib
+        pour que les vecteurs soient identiques d'un redémarrage à l'autre
+        (hash() de Python est aléatoire d'un processus à l'autre).
+        """
+        vec = [0.0] * self.dimension
+        for token in re.findall(r"\w+", text.lower()):
+            digest = hashlib.md5(token.encode("utf-8")).digest()
+            idx = int.from_bytes(digest[:4], "big") % self.dimension
+            sign = 1.0 if digest[4] % 2 == 0 else -1.0
+            vec[idx] += sign
+        norm = sum(x * x for x in vec) ** 0.5
+        if norm == 0:
+            vec[0] = 1.0
+            return vec
+        return [x / norm for x in vec]
 
 class RAGSystem:
     """
@@ -302,7 +307,6 @@ class RAGSystem:
             vectorstore.add_documents(chunks)
             
             # Persistance
-            vectorstore.persist()
             
             # Stockage du vectorstore en mémoire
             self.vectorstores[collection_name] = vectorstore
@@ -368,7 +372,7 @@ class RAGSystem:
                 )
                 
                 # Récupérer les documents
-                retrieved_docs = ensemble_retriever.get_relevant_documents(rag_query.query)
+                retrieved_docs = ensemble_retriever.invoke(rag_query.query)
             else:
                 # Utiliser uniquement la recherche vectorielle
                 retrieved_docs = vectorstore.similarity_search(

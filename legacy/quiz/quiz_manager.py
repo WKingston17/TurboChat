@@ -5,13 +5,14 @@ import datetime
 from typing import List, Dict, Any, Optional
 import random
 
+from config import DATA_DIR
 # Importation des modèles
 from models import Quiz, QuizQuestion, QuizAttempt, QuizResult, QuizGenerationRequest, StudentProgressReport
 
 # Définir les chemins de fichiers pour le stockage
-QUIZ_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "quizzes")
-ATTEMPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "quiz_attempts")
-STUDENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "students")
+QUIZ_DIR = os.path.join(DATA_DIR, "quizzes")
+ATTEMPTS_DIR = os.path.join(DATA_DIR, "quiz_attempts")
+STUDENTS_DIR = os.path.join(DATA_DIR, "students")
 
 # Créer les répertoires s'ils n'existent pas
 os.makedirs(QUIZ_DIR, exist_ok=True)

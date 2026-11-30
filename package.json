@@ -1,25 +1,12 @@
 {
   "name": "turbochat",
-  "version": "1.0.0",
-  "description": "Assistant IA conversationnel avec support de modèles LLM locaux et APIs externes",
-  "main": "index.js",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Assistant de chat avec RAG, recherche web et quiz (API FastAPI + interface React)",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "./start_app.sh"
+    "start": "./start_app.sh",
+    "build": "npm --prefix frontend run build",
+    "test": "cd backend && python -m pytest"
   },
-  "keywords": [
-    "ai",
-    "chatbot",
-    "llm",
-    "local-models",
-    "rag",
-    "quiz",
-    "education"
-  ],
-  "author": "TurboChat Contributors",
-  "license": "MIT",
-  "dependencies": {
-    "fastapi": "^0.68.0",
-    "uvicorn": "^0.15.0"
-  }
+  "license": "MIT"
 }

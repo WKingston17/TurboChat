@@ -52,9 +52,9 @@ echo -e "${GREEN}Dépendances installées.${NC}"
 
 # Démarrer le backend en arrière-plan avec le port spécifié
 if [ -n "$NEW_PORT" ] && [ "$NEW_PORT" != "8000" ]; then
-    uvicorn app:app --host 0.0.0.0 --port $NEW_PORT &
+    uvicorn app:app --host 127.0.0.1 --port $NEW_PORT &
 else
-    uvicorn app:app --host 0.0.0.0 --port 8000 &
+    uvicorn app:app --host 127.0.0.1 --port 8000 &
 fi
 BACKEND_PID=$!
 echo -e "${GREEN}Backend démarré (PID: $BACKEND_PID)${NC}"
