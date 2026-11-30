@@ -1,55 +1,27 @@
-# Contributing to TurboChat
+# Contributing
 
-Thank you for your interest in contributing to TurboChat! This document provides guidelines for contributing to the project.
+This is a personal project. Issues and pull requests are welcome, I answer when I can.
 
-## Getting Started
+## Set up
 
-1. Fork the repository
-2. Clone your fork: `git clone https://github.com/yourusername/turbochat.git`
-3. Create a new branch: `git checkout -b feature/your-feature-name`
-
-## Development Setup
-
-### Backend
 ```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
+make setup      # Python venv in backend/.venv and npm ci in frontend/
+make test       # backend tests
+make eval       # evaluation harness
+make backend    # API on http://127.0.0.1:8000
+make frontend   # UI on http://localhost:3000
 ```
 
-### Frontend
-```bash
-cd frontend
-npm install
-```
+Without `make`: `pip install -r backend/requirements-dev.txt`, then `cd backend && python -m pytest`, and `cd frontend && npm ci && npm run build`.
 
-## Code Style
+## Before opening a pull request
 
-- Follow PEP 8 for Python code
-- Use ESLint and Prettier for JavaScript/React code
-- Write meaningful commit messages
-- Add comments for complex logic
+- `make test` and `npm run build` pass. CI runs both, plus `npm audit`.
+- A change to retrieval, chunking or verification comes with a run of `make eval`. If the numbers move, say so in the pull request and update the table in the README. Do not write numbers in the docs that the harness did not produce.
+- New questions for the evaluation go in `backend/eval/questions.json`, with the exact evidence string from a corpus file.
+- No secrets, no personal documents, no model files in commits. `backend/.env` and `backend/data/` are ignored; keep it that way.
+- Security problems: open an issue without exploit details, or contact me through my GitHub profile.
 
-## Testing
+## Layout
 
-- Test your changes thoroughly
-- Ensure all existing tests pass
-- Add new tests for new features
-
-## Pull Request Process
-
-1. Update documentation if needed
-2. Ensure your code follows the style guidelines
-3. Create a pull request with a clear description
-4. Wait for review and address feedback
-
-## Issues
-
-- Use the issue tracker for bug reports and feature requests
-- Provide detailed information and steps to reproduce
-- Check if the issue already exists before creating a new one
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the MIT License.
+See `docs/ARCHITECTURE.md`. The code that matters is in `backend/research/`. `legacy/` holds code that is no longer used.

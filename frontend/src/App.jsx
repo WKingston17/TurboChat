@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { Burger, Group, NavLink, Text, Title, Button, Box, ActionIcon, Tooltip, Badge } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconMessage, IconSettings, IconHistory, IconChartBar, IconDatabase, IconBook, IconFolder, IconChevronLeft, IconChevronRight, IconMenu2, IconSchool } from '@tabler/icons-react';
+import { IconMessage, IconSettings, IconHistory, IconChartBar, IconDatabase, IconBook, IconFolder, IconChevronLeft, IconChevronRight, IconMenu2 } from '@tabler/icons-react';
 import { useModel } from './contexts/ModelContext';
 import { useViewportSize } from '@mantine/hooks';
 
@@ -14,7 +14,7 @@ import TokenUsage from './pages/TokenUsage';
 import RagManager from './pages/RagManager';
 import RagDocumentation from './pages/RagDocumentation';
 import SavedConversations from './pages/SavedConversations';
-import TurboQuizz from './pages/TurboQuizz';
+import Research from './pages/Research';
 
 function App() {
   const [opened, { toggle }] = useDisclosure();
@@ -31,13 +31,13 @@ function App() {
 
   // Liens du menu
   const links = [
-    { to: '/', label: 'Discussion', icon: <IconMessage size={20} />, hide: false },
+    { to: '/', label: 'Recherche documentaire', icon: <IconBook size={20} />, hide: false },
+    { to: '/chat', label: 'Discussion', icon: <IconMessage size={20} />, hide: false },
     { to: '/history', label: 'Historique', icon: <IconHistory size={20} />, hide: false },
     { to: '/saved', label: 'Conversations Sauvegardées', icon: <IconFolder size={20} />, hide: false },
     { to: '/rag', label: 'Base de Connaissances', icon: <IconDatabase size={20} />, hide: false },
     { to: '/rag-documentation', label: 'Documentation RAG', icon: <IconBook size={20} />, hide: false },
     { to: '/tokens', label: 'Utilisation Tokens', icon: <IconChartBar size={20} />, hide: false },
-    { to: '/quizz', label: 'Turbo Quizz', icon: <IconSchool size={20} />, hide: false },
     { to: '/settings', label: 'Paramètres', icon: <IconSettings size={20} />, hide: false }
   ];
 
@@ -180,7 +180,7 @@ function App() {
           background: '#f8f9fa'
         }}>
         <Routes>
-          <Route path="/" element={<Chat />} />
+          <Route path="/" element={<Research />} />
             <Route path="/chat" element={<Chat />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/history" element={<History />} />
@@ -188,8 +188,7 @@ function App() {
             <Route path="/rag" element={<RagManager />} />
             <Route path="/rag-documentation" element={<RagDocumentation />} />
             <Route path="/saved" element={<SavedConversations />} />
-            <Route path="/quizz" element={<TurboQuizz />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+                      <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </div>
       </div>

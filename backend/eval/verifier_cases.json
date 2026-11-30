@@ -1,0 +1,33 @@
+{
+  "passages": [
+    {"n": 1, "file": "sqlite.md", "text": "Le mode WAL (write-ahead log) inverse le principe : les modifications sont ajoutées à un fichier séparé, et les lecteurs continuent de lire l'ancienne version de la base pendant qu'un écrivain travaille. Un point de contrôle (checkpoint) reporte ensuite le contenu du WAL dans le fichier principal."},
+    {"n": 2, "file": "tls.md", "text": "TLS 1.3 completes its handshake in one round trip. The client sends a ClientHello that already contains its key share for an elliptic-curve Diffie-Hellman exchange. The server answers with its own key share, its certificate and a signature proving it holds the private key."},
+    {"n": 3, "file": "git-internals.md", "text": "A branch is only a file containing the hash of a commit. Creating a branch therefore costs almost nothing. HEAD is a reference to the current branch, or directly to a commit in the detached HEAD state."}
+  ],
+  "cases": [
+    {"s": "Le mode WAL ajoute les modifications à un fichier séparé [1].", "supported": true},
+    {"s": "Les lecteurs continuent de lire l'ancienne version de la base pendant qu'un écrivain travaille [1].", "supported": true},
+    {"s": "Un checkpoint reporte le contenu du WAL dans le fichier principal [1].", "supported": true},
+    {"s": "TLS 1.3 completes its handshake in one round trip [2].", "supported": true},
+    {"s": "The server sends its certificate and a signature proving it holds the private key [2].", "supported": true},
+    {"s": "A branch is a file containing the hash of a commit [3].", "supported": true},
+    {"s": "HEAD points to the current branch or directly to a commit [3].", "supported": true},
+    {"s": "Creating a branch costs almost nothing [3].", "supported": true},
+    {"s": "The client sends a ClientHello containing its key share [2].", "supported": true},
+    {"s": "Le mode WAL ajoute les modifications à un fichier séparé.", "supported": true},
+    {"s": "Le mode WAL a été introduit en 2010 [1].", "supported": false},
+    {"s": "Le mode WAL double la taille de la base sur disque [1].", "supported": false},
+    {"s": "TLS 1.3 completes its handshake in three round trips [2].", "supported": false},
+    {"s": "TLS 1.3 handshake needs 2 round trips [2].", "supported": false},
+    {"s": "The server must present a hardware security token during the handshake [2].", "supported": false},
+    {"s": "A branch is a full copy of the working directory stored on the remote server [3].", "supported": false},
+    {"s": "Creating a branch takes 30 seconds on large repositories [3].", "supported": false},
+    {"s": "Git was created by Linus Torvalds in 2005 [3].", "supported": false},
+    {"s": "Les lecteurs continuent de lire l'ancienne version de la base [2].", "supported": false},
+    {"s": "A branch is only a file containing the hash of a commit [4].", "supported": false},
+    {"s": "Le mode WAL est recommandé pour toutes les bases de plus de 100 Go [1].", "supported": false},
+    {"s": "TLS 1.3 supprime totalement la nécessité d'un certificat serveur [2].", "supported": false},
+    {"s": "Le WAL empêche les lecteurs de lire pendant une écriture [1].", "supported": false},
+    {"s": "A branch is not a file containing the hash of a commit [3].", "supported": false}
+  ]
+}

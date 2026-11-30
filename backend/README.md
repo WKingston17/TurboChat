@@ -1,17 +1,10 @@
-# TurboChat Backend
+# Backend
 
-Backend pour l'application TurboChat, un assistant IA conversationnel utilisant des modèles LLM locaux et des APIs externes.
+FastAPI application. Start from the repository root with `make backend`, or here with `uvicorn app:app --port 8000`.
 
-## Installation
+- `research/`: the document research engine (ingestion, retrieval, generation, verification). API under `/research`, interactive docs at `/docs`.
+- `app.py`: legacy chat endpoints (provider adapters, streaming, Chroma RAG, web search).
+- `eval/`: corpus, questions and the evaluation harness (`python -m eval.run_eval`).
+- `tests/`: `python -m pytest`.
 
-```bash
-pip install -r requirements.txt
-```
-
-## Démarrage
-
-```bash
-python app.py
-```
-
-L'API sera disponible sur `http://localhost:8000` 
+Configuration: `.env.example`. Architecture: `../docs/ARCHITECTURE.md`.

@@ -1,0 +1,36 @@
+{
+  "answerable": [
+    {"q": "Quel mode de journalisation permet aux lecteurs de continuer à lire pendant une écriture dans SQLite ?", "doc": "sqlite.md", "evidence": "Le mode WAL", "answer_contains": "WAL"},
+    {"q": "Combien de transactions d'écriture SQLite accepte-t-il en même temps ?", "doc": "sqlite.md", "evidence": "Une seule transaction d'écriture", "answer_contains": "seule"},
+    {"q": "Une colonne INTEGER de SQLite peut-elle contenir du texte ?", "doc": "sqlite.md", "evidence": "typage dynamique", "answer_contains": "STRICT"},
+    {"q": "What does a commit object point to in Git?", "doc": "git-internals.md", "evidence": "A commit points to one tree", "answer_contains": "tree"},
+    {"q": "Why does creating a Git branch cost almost nothing?", "doc": "git-internals.md", "evidence": "A branch is only a file containing the hash of a commit", "answer_contains": "hash"},
+    {"q": "How does git store similar objects efficiently?", "doc": "git-internals.md", "evidence": "packfiles, where similar objects are stored as deltas", "answer_contains": "delta"},
+    {"q": "What is the difference between no-store and no-cache?", "doc": "http-caching.md", "evidence": "no-cache allows storing it but requires revalidation", "answer_contains": "revalidation"},
+    {"q": "Which status code does the server send when a resource has not changed after an If-None-Match request?", "doc": "http-caching.md", "evidence": "304 Not Modified", "answer_contains": "304"},
+    {"q": "How should files with a content hash in their name be cached?", "doc": "http-caching.md", "evidence": "very long max-age and the immutable directive", "answer_contains": "immutable"},
+    {"q": "How many round trips does the TLS 1.3 handshake need?", "doc": "tls.md", "evidence": "completes its handshake in one round trip", "answer_contains": "one round trip"},
+    {"q": "Why does TLS 1.3 give forward secrecy?", "doc": "tls.md", "evidence": "Static RSA key exchange was removed", "answer_contains": "ephemeral"},
+    {"q": "What is the risk of 0-RTT early data?", "doc": "tls.md", "evidence": "can be replayed by an attacker", "answer_contains": "replayed"},
+    {"q": "How many mutable references to a value can Rust have at once?", "doc": "rust-ownership.md", "evidence": "exactly one mutable reference", "answer_contains": "one mutable"},
+    {"q": "What happens to a String when it is assigned to another variable in Rust?", "doc": "rust-ownership.md", "evidence": "are moved on assignment", "answer_contains": "moved"},
+    {"q": "When are explicit lifetime annotations needed?", "doc": "rust-ownership.md", "evidence": "returns a reference derived from several inputs", "answer_contains": "several inputs"},
+    {"q": "Pourquoi les lecteurs ne bloquent-ils pas les écrivains dans PostgreSQL ?", "doc": "postgres-mvcc.md", "evidence": "elle crée une nouvelle version de la ligne", "answer_contains": "version"},
+    {"q": "Quel est le niveau d'isolation par défaut de PostgreSQL ?", "doc": "postgres-mvcc.md", "evidence": "READ COMMITTED", "answer_contains": "READ COMMITTED"},
+    {"q": "Pourquoi une transaction très longue fait-elle gonfler une table ?", "doc": "postgres-mvcc.md", "evidence": "empêche de nettoyer les versions", "answer_contains": "nettoyer"},
+    {"q": "Which Dockerfile instructions create a new layer?", "doc": "docker-layers.md", "evidence": "such as RUN, COPY or ADD", "answer_contains": "RUN"},
+    {"q": "Why copy the dependency manifest before the source code in a Dockerfile?", "doc": "docker-layers.md", "evidence": "leaves the dependency layer in cache", "answer_contains": "cache"},
+    {"q": "What happens to data written inside a running container?", "doc": "docker-layers.md", "evidence": "disappears with the container unless it is stored in a volume", "answer_contains": "volume"},
+    {"q": "What is the purpose of PKCE?", "doc": "oauth2.md", "evidence": "protects public clients", "answer_contains": "public clients"},
+    {"q": "What does the state parameter protect against in OAuth 2.0?", "doc": "oauth2.md", "evidence": "cross-site request forgery", "answer_contains": "forgery"},
+    {"q": "What does the application send to the token endpoint in the authorization code flow?", "doc": "oauth2.md", "evidence": "exchanges that code for an access token", "answer_contains": "code"}
+  ],
+  "unanswerable": [
+    "Quelle est la capitale du Japon ?",
+    "Who won the 2018 football world cup?",
+    "Comment faire une tarte aux pommes ?",
+    "What is the boiling point of mercury?",
+    "Quel est le prix d'une licence Oracle Database ?",
+    "How do I configure Kubernetes ingress with nginx?"
+  ]
+}

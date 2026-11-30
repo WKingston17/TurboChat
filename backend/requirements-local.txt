@@ -1,0 +1,2 @@
+# Facultatif : modèles GGUF locaux. Demande un compilateur C/C++ (ou une roue précompilée).
+llama-cpp-python>=0.3.0

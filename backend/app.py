@@ -11,7 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Union, Literal
-from llama_cpp import Llama
+try:
+    from llama_cpp import Llama
+except ImportError:  # modèle local facultatif : pip install -r requirements-local.txt
+    Llama = None
 from sse_starlette.sse import EventSourceResponse
 from contextlib import asynccontextmanager
 import uuid
@@ -22,13 +25,17 @@ from rag import (
     get_rag_system, Document, Chroma, VECTORS_DIR
 )
 import mimetypes
-from turbosearch import TurboSearch, SearchQuery as TsSearchQuery, SearchResponse as TsSearchResponse
+from turbosearch import format_search_context, TurboSearch, SearchQuery as TsSearchQuery, SearchResponse as TsSearchResponse
 import re
-from quiz_manager import QuizManager
-from models import Quiz, QuizQuestion, QuizAttempt, QuizResult, QuizGenerationRequest, StudentProgressReport
+import shutil
+from dotenv import load_dotenv
+from research.api import router as research_router
+
+load_dotenv()
+from config import DATA_DIR
 
 # Configuration
-MODEL_PATH = os.environ.get("MODEL_PATH", "models/DISABLED_Meta-Llama-3.1-8B-Instruct.Q4_K_M.gguf")  # Temporarily disabled
+MODEL_PATH = os.environ.get("MODEL_PATH", "models/Meta-Llama-3.1-8B-Instruct.Q4_K_M.gguf")
 MODEL_DIR = os.environ.get("MODEL_DIR", "models")
 MAX_TOKENS = 2000
 TEMPERATURE = 0.7
@@ -36,14 +43,11 @@ TOP_P = 0.9
 TOP_K = 40
 FREQUENCY_PENALTY = 0.0
 PRESENCE_PENALTY = 0.0
-SYSTEM_PROMPT = """Tu es TURBO PECH, un assistant pédagogique pour les élèves du collège et du lycée. 
-Tu es spécialisé dans l'explication de cours et l'aide aux devoirs.
-Tu donnes des explications claires, concises et adaptées au niveau scolaire de l'élève.
-Tu peux expliquer des concepts difficiles avec des exemples concrets.
-Tu encourages l'élève à réfléchir par lui-même."""
+SYSTEM_PROMPT = """Tu es TurboChat, un assistant de discussion.
+Tu réponds de façon claire et concise, et tu dis quand tu n'es pas sûr."""
 
 # Ajouter les chemins pour les données RAG
-DOCUMENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "documents")
+DOCUMENTS_DIR = os.path.join(DATA_DIR, "documents")
 
 # Model instance and information
 model_instance = None
@@ -55,13 +59,15 @@ model_info = {
     "n_gpu_layers": 0,
     "model_type": "local",  # "local", "openai", "gemini", "groq", "openrouter" 
     "model_name": None,
+    # Les clés peuvent venir de l'environnement (.env) ou de /set-api-key.
+    # Elles ne sont jamais écrites sur disque ni renvoyées par l'API.
     "api_keys": {
-        "openai": None,
-        "gemini": None,
-        "groq": None,
-        "openrouter": None
+        "openai": os.environ.get("OPENAI_API_KEY") or None,
+        "gemini": os.environ.get("GEMINI_API_KEY") or None,
+        "groq": os.environ.get("GROQ_API_KEY") or None,
+        "openrouter": os.environ.get("OPENROUTER_API_KEY") or None
     },
-    "serpapi_key": None,  # Pour TurboSearch
+    "serpapi_key": os.environ.get("SERPAPI_KEY") or None,  # Pour TurboSearch
     "inference_stats": {
         "total_requests": 0,
         "avg_response_time": 0,
@@ -834,7 +840,6 @@ class OpenRouterAdapter(ModelAdapterBase):
         
         try:
             print(f"Sending request to OpenRouter API for model: {self.model_id}")
-            print(f"Headers: {headers}")
             print(f"Payload (partial): {str(payload)[:200]}...")
             
             # Ajouter un timeout plus long pour les modèles Qwen
@@ -983,7 +988,6 @@ class OpenRouterAdapter(ModelAdapterBase):
             }
             
             print(f"Envoi de la requête streaming à OpenRouter pour le modèle {self.model_id}")
-            print(f"Headers: {headers}")
             print(f"Payload (partial): {str(payload)[:200]}...")
             
             # Generate a unique request ID for tracking
@@ -1212,7 +1216,7 @@ async def lifespan(app: FastAPI):
     model_instance = None  # Initialize to None
     
     try:
-        if os.path.exists(MODEL_PATH):
+        if Llama is not None and os.path.exists(MODEL_PATH):
             print(f"Attempting to load model from: {MODEL_PATH}")
             start_time = datetime.now()
             model_instance = Llama(
@@ -1248,15 +1252,25 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(title="TurboChat", lifespan=lifespan)
+app.include_router(research_router)
 
-# Add CORS middleware
+# CORS : par défaut seulement les serveurs de dev Vite (3000 et 5173). Pour un autre front,
+# définir CORS_ORIGINS="https://mon-site.example,http://localhost:3000".
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.environ.get(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify your frontend URL
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 class ChatMessage(BaseModel):
@@ -1907,6 +1921,10 @@ async def change_model(model_request: ModelChangeRequest = None, model_file: str
         n_batch = 512
         n_gpu_layers = 0
     
+    if os.path.basename(model_file) != model_file or not model_file.endswith(".gguf"):
+        raise HTTPException(status_code=400, detail="Nom de fichier de modèle invalide")
+    if Llama is None:
+        raise HTTPException(status_code=501, detail="llama-cpp-python n'est pas installé (requirements-local.txt)")
     new_model_path = os.path.join(MODEL_DIR, model_file)
     
     if not os.path.exists(new_model_path):
@@ -1960,14 +1978,28 @@ async def change_model(model_request: ModelChangeRequest = None, model_file: str
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# Imports pour le système RAG
-from fastapi import UploadFile, File, Form
-from fastapi.responses import JSONResponse
-import shutil
-from rag import (
-    RAGSystem as RagSystem, RagQuery, RagResponse, RagCollection, RagDocument,
-    get_rag_system
-)
+# Limites et validation pour le RAG
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "20")) * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".txt", ".md", ".markdown", ".html", ".htm", ".csv", ".docx"}
+COLLECTION_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,62}$")
+
+
+def validate_collection_name(name: str) -> str:
+    if not COLLECTION_NAME_RE.match(name or ""):
+        raise HTTPException(
+            status_code=422,
+            detail="Nom de collection invalide : 3 à 63 caractères, lettres, chiffres, '_' ou '-'.",
+        )
+    return name
+
+
+def resolve_document_path(path: str) -> str:
+    """Résout un chemin demandé et refuse tout ce qui sort de DOCUMENTS_DIR."""
+    root = os.path.realpath(DOCUMENTS_DIR)
+    candidate = os.path.realpath(os.path.join(root, path))
+    if os.path.commonpath([root, candidate]) != root:
+        raise HTTPException(status_code=403, detail="Accès refusé")
+    return candidate
 
 # Classes pour les requêtes RAG
 class RagUploadRequest(BaseModel):
@@ -2014,6 +2046,7 @@ async def create_rag_collection(name: str, description: Optional[str] = None):
     """
     Crée une nouvelle collection RAG
     """
+    validate_collection_name(name)
     try:
         # Vérifier si la collection existe déjà
         collections = get_rag_system().list_collections()
@@ -2034,7 +2067,6 @@ async def create_rag_collection(name: str, description: Optional[str] = None):
             persist_directory=VECTORS_DIR
         )
         vectorstore.add_documents([empty_document])
-        vectorstore.persist()
         
         return JSONResponse(
             status_code=201,
@@ -2050,6 +2082,7 @@ async def delete_rag_collection(name: str):
     """
     Supprime une collection RAG
     """
+    validate_collection_name(name)
     try:
         result = get_rag_system().delete_collection(name)
         if result:
@@ -2072,27 +2105,53 @@ async def upload_document(
     """
     Télécharge et indexe un fichier dans une collection RAG
     """
+    validate_collection_name(collection_name)
+    original_name = os.path.basename((file.filename or "").replace("\\", "/"))
+    extension = os.path.splitext(original_name)[1].lower()
+    if extension not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Type de fichier non accepté ({extension or 'sans extension'}). "
+                   f"Types acceptés : {', '.join(sorted(ALLOWED_UPLOAD_EXTENSIONS))}",
+        )
     try:
         # Vérifier si la collection existe
         collections = get_rag_system().list_collections()
         if collection_name not in [col.name for col in collections]:
             # Créer la collection si elle n'existe pas
             await create_rag_collection(collection_name)
-        
-        # Enregistrer le fichier temporairement
-        temp_file_path = os.path.join(DOCUMENTS_DIR, file.filename)
+
+        # Le nom d'origine n'est jamais utilisé tel quel sur le disque
+        os.makedirs(DOCUMENTS_DIR, exist_ok=True)
+        safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.splitext(original_name)[0])[:80] or "document"
+        temp_file_path = os.path.join(DOCUMENTS_DIR, f"{uuid.uuid4().hex[:8]}_{safe_stem}{extension}")
+        written = 0
         with open(temp_file_path, "wb") as temp_file:
-            shutil.copyfileobj(file.file, temp_file)
+            while True:
+                block = file.file.read(1024 * 1024)
+                if not block:
+                    break
+                written += len(block)
+                if written > MAX_UPLOAD_BYTES:
+                    temp_file.close()
+                    os.remove(temp_file_path)
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Fichier trop volumineux (maximum {MAX_UPLOAD_BYTES // (1024 * 1024)} Mo)",
+                    )
+                temp_file.write(block)
         
         # Indexer le fichier
         result = get_rag_system().process_file(temp_file_path, collection_name)
         
         return {
-            "message": f"Fichier '{file.filename}' indexé avec succès",
+            "message": f"Fichier '{original_name}' indexé avec succès",
             "document_id": result.id,
             "status": result.status,
             "chunks": len(result.chunks)
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Erreur lors de l'upload et de l'indexation: {e}")
         raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
@@ -2127,7 +2186,7 @@ async def query_rag_collection(request: RagQueryRequest):
 def create_rag_system_prompt(context):
     """Crée un prompt système amélioré pour le RAG."""
     return (
-        "Tu es TURBO PECH, un assistant pédagogique qui utilise des documents de référence pour donner des réponses précises.\n\n"
+        "Tu es TurboChat, un assistant qui utilise des documents de référence pour donner des réponses précises.\n\n"
         "En tant qu'assistant, ta mission est de:\n"
         "1. Répondre aux questions en te basant EXCLUSIVEMENT sur les documents fournis ci-dessous\n"
         "2. CITER TES SOURCES explicitement avec la formulation \"Selon le Document X\" ou \"D'après le Document X\"\n"
@@ -2147,7 +2206,7 @@ def create_rag_system_prompt(context):
 def create_rag_system_prompt_for_qwen(context):
     """Crée un prompt système simplifié pour les modèles Qwen qui ont du mal avec les instructions complexes."""
     return (
-        "Tu es TURBO PECH, un assistant pédagogique qui aide les élèves avec des informations précises.\n\n"
+        "Tu es TurboChat, un assistant qui répond avec des informations précises.\n\n"
         f"Voici des documents pertinents sur le sujet:\n\n{context}\n\n"
         "Utilise ces documents pour répondre clairement et de façon détaillée. "
         "Si les documents ne contiennent pas l'information demandée, dis-le simplement."
@@ -2516,7 +2575,6 @@ async def create_test_collection():
             persist_directory=VECTORS_DIR
         )
         vectorstore.add_documents(documents)
-        vectorstore.persist()
         
         return JSONResponse(
             status_code=201,
@@ -2536,45 +2594,18 @@ async def create_test_collection():
 @app.get("/api/documents/{path:path}")
 async def get_document(path: str):
     """
-    Récupère un document à partir de son chemin pour l'affichage ou le téléchargement
+    Renvoie un document indexé. Seuls les fichiers situés sous
+    data/documents sont accessibles (liens symboliques et '..' compris).
     """
-    try:
-        # Sécuriser le chemin pour éviter les attaques de traversée de répertoire
-        # S'assurer que le chemin est dans le répertoire des documents
-        normalized_path = os.path.normpath(path)
-        
-        # Vérifier que le chemin est bien dans le répertoire des documents ou un sous-répertoire autorisé
-        if os.path.isabs(normalized_path):
-            file_path = normalized_path
-        else:
-            file_path = os.path.join(DOCUMENTS_DIR, normalized_path)
-            
-        # Vérifier que le fichier existe
-        if not os.path.exists(file_path):
-            raise HTTPException(status_code=404, detail=f"Document non trouvé: {path}")
-        
-        # Déterminer le type de contenu
-        mime_type = mimetypes.guess_type(file_path)[0]
-        if not mime_type:
-            mime_type = "application/octet-stream"
-            
-        # Pour les PDFs et autres fichiers qui peuvent être affichés dans le navigateur
-        if mime_type in ["application/pdf", "text/plain", "text/html", "image/jpeg", "image/png"]:
-            return FileResponse(
-                file_path, 
-                media_type=mime_type, 
-                filename=os.path.basename(file_path)
-            )
-        else:
-            # Pour les autres types de fichiers, forcer le téléchargement
-            return FileResponse(
-                file_path, 
-                media_type=mime_type,
-                filename=os.path.basename(file_path)
-            )
-    except Exception as e:
-        logging.error(f"Erreur lors de l'accès au document {path}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+    file_path = resolve_document_path(path)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Document non trouvé")
+    mime_type = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
+    # Le HTML n'est jamais servi en ligne : il pourrait exécuter du script
+    # sur l'origine de l'API.
+    if mime_type == "text/html":
+        mime_type = "text/plain"
+    return FileResponse(file_path, media_type=mime_type, filename=os.path.basename(file_path))
 
 # Classes pour Turbo Search
 class TurboSearchRequest(BaseModel):
@@ -2652,31 +2683,20 @@ async def set_serpapi_key(request: TurboSearchSettings):
         # Sauvegarder la clé API dans model_info
         model_info["serpapi_key"] = request.api_key
         
-        # Log des informations model_info après modification
-        print(f"DEBUG: Après configuration de la clé SerpAPI, model_info: {model_info}")
-        print(f"DEBUG: serpapi_key existe: {model_info.get('serpapi_key') is not None}")
-        if model_info.get('serpapi_key'):
-            print(f"DEBUG: serpapi_key configurée: {model_info.get('serpapi_key')[:5]}...")
-        
         # Initialiser TurboSearch avec la nouvelle clé
         try:
             turbo_search = TurboSearch(serpapi_key=request.api_key)
             turbo_search.set_api_key(request.api_key)
             # Obtenir les statistiques d'utilisation sans faire de recherche
-            stats = turbo_search.check_quota()
-            print(f"DEBUG: TurboSearch initialisé avec succès, quota: {stats}")
+            turbo_search.check_quota()
         except Exception as e:
             print(f"Erreur lors de l'initialisation de TurboSearch: {str(e)}")
             # Continuer même en cas d'erreur, car la clé peut être valide
         
-        # Sauvegarder la clé API dans un fichier
-        with open("serpapi_available.txt", "w") as f:
-            f.write("yes")
-        
-        # Log l'action
-        print(f"Clé SerpAPI configurée avec succès: {request.api_key[:5]}...")
-        
-        return {"status": "SerpAPI key set successfully", "serpapi_key": request.api_key[:5] + "..."}
+        logging.info("Clé SerpAPI configurée")
+        return {"status": "SerpAPI key set successfully", "serpapi_key": "configured"}
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Erreur lors de la configuration de la clé SerpAPI: {str(e)}")
         raise HTTPException(
@@ -2729,21 +2749,12 @@ async def chat_with_search(request: ChatRequest, search_query: str = Query(None)
     """Generate a response with web search integration"""
     global model_info
     
-    # Ajouter des logs pour déboguer
-    print(f"DEBUG: Chat-with-search appelé avec search_query: {search_query}")
-    print(f"DEBUG: model_info: {model_info}")
-    print(f"DEBUG: serpapi_key existe: {model_info.get('serpapi_key') is not None}")
-    if model_info.get('serpapi_key'):
-        print(f"DEBUG: serpapi_key: {model_info.get('serpapi_key')[:5]}...")
-    
     # Vérifier si la clé SerpAPI est configurée
     if not search_query:
-        print("DEBUG: Pas de search_query, redirection vers l'endpoint chat standard")
         # Si pas de recherche demandée, utiliser l'endpoint de chat normal
         return await chat(request)
         
     if not model_info.get("serpapi_key"):
-        print("DEBUG: serpapi_key non configurée, envoi d'une erreur 400")
         raise HTTPException(
             status_code=400,
             detail="Clé API SerpAPI non configurée. Veuillez configurer une clé SerpAPI."
@@ -2769,19 +2780,8 @@ async def chat_with_search(request: ChatRequest, search_query: str = Query(None)
         current_date = datetime.now().strftime("%d/%m/%Y")
         
         # Créer un prompt enrichi avec les résultats de recherche
-        search_context = f"Résultats de recherche web pour la requête: \"{search_query}\" (obtenus le {current_date}):\n\n"
-        
-        # Ajouter chaque résultat au contexte
-        for i, result in enumerate(search_result.results):
-            search_context += f"{i+1}. {result.title}\n"
-            search_context += f"   {result.snippet}\n"
-            search_context += f"   Source: {result.link}\n\n"
-            
-        # Ajouter une réponse directe si disponible
-        if search_result.reformulated_answer:
-            search_context += f"Réponse synthétisée: {search_result.reformulated_answer}\n\n"
-        elif search_result.answer:
-            search_context += f"Réponse directe: {search_result.answer}\n\n"
+        current_date_ctx = current_date
+        search_context = format_search_context(search_query, search_result, current_date_ctx)
             
         # Remplacer par un prompt plus détaillé pour l'analyse approfondie
         system_prompt = f"{SYSTEM_PROMPT}\n\n[INSTRUCTION: ANALYSE APPROFONDIE]\nTu as accès aux résultats de recherche web suivants pour la question: \"{search_query}\". Ta mission est de fournir une réponse complète, détaillée et utile à l'utilisateur.\n\nAujourd'hui, nous sommes le {current_date}. Utilise cette date comme point de référence pour toute information temporelle.\n\n{search_context}\n\nPrépare une réponse qui:\n1. Répond DIRECTEMENT et CLAIREMENT à la question posée\n2. Synthétise de façon approfondie les informations des sources en prenant position quand c'est nécessaire\n3. Donne des conclusions précises et des recommandations quand approprié\n4. Fournit des détails factuels précis (dates, chiffres, faits) issus des sources\n5. Organise l'information de façon structurée et cohérente\n6. UTILISE LA DATE D'AUJOURD'HUI ({current_date}) comme référence pour l'actualité\n\nIMPORTANT: Ne te contente pas de lister les sources ou de suggérer à l'utilisateur de les consulter. Fournis une RÉPONSE COMPLÈTE qui intègre les informations pertinentes. Sois informatif, précis et utile.\n\nN'hésite pas à argumenter et à prendre position sur la base des informations disponibles. Les utilisateurs comptent sur toi pour une réponse définitive et pas seulement un renvoi aux sources."
@@ -2939,209 +2939,6 @@ def filter_thinking_content(content):
     return content
 
 # Utiliser cette fonction dans le traitement des réponses RAG
-
-# Initialiser le gestionnaire de quiz
-quiz_manager = QuizManager()
-
-# Endpoints pour Turbo Quizz
-@app.post("/quizzes/generate")
-async def generate_quiz(request: QuizGenerationRequest):
-    """Générer un nouveau quiz avec l'IA"""
-    global quiz_manager
-    
-    # Configurer l'adaptateur de modèle pour la génération
-    quiz_manager.set_model_adapter(get_model_adapter())
-    
-    try:
-        quiz = await quiz_manager.generate_quiz(request)
-        return {
-            "status": "success",
-            "quiz": quiz
-        }
-    except Exception as e:
-        print(f"Erreur lors de la génération du quiz: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/quizzes")
-async def list_quizzes(
-    subject: str = None,
-    grade_level: str = None
-):
-    """Lister tous les quiz disponibles avec filtres optionnels"""
-    filters = {}
-    if subject:
-        filters["subject"] = subject
-    if grade_level:
-        filters["grade_level"] = grade_level
-        
-    quizzes = quiz_manager.list_quizzes(filters if filters else None)
-    
-    # Simplifier la réponse pour ne pas retourner toutes les questions
-    simplified_quizzes = []
-    for quiz in quizzes:
-        simplified = {
-            "id": quiz.id,
-            "title": quiz.title,
-            "description": quiz.description,
-            "subject": quiz.subject,
-            "grade_level": quiz.grade_level,
-            "question_count": len(quiz.questions),
-            "created_at": quiz.created_at,
-            "duration_minutes": quiz.duration_minutes
-        }
-        simplified_quizzes.append(simplified)
-    
-    return {"quizzes": simplified_quizzes}
-
-@app.get("/quizzes/{quiz_id}")
-async def get_quiz(quiz_id: str):
-    """Récupérer un quiz spécifique par son ID"""
-    quiz = quiz_manager.get_quiz(quiz_id)
-    
-    if not quiz:
-        raise HTTPException(status_code=404, detail=f"Quiz avec ID {quiz_id} non trouvé")
-    
-    return {"quiz": quiz}
-
-@app.delete("/quizzes/{quiz_id}")
-async def delete_quiz(quiz_id: str):
-    """Supprimer un quiz par son ID"""
-    success = quiz_manager.delete_quiz(quiz_id)
-    
-    if not success:
-        raise HTTPException(status_code=404, detail=f"Quiz avec ID {quiz_id} non trouvé")
-    
-    return {"status": "success", "message": f"Quiz {quiz_id} supprimé"}
-
-@app.post("/quizzes/attempts/start")
-async def start_quiz_attempt(
-    quiz_id: str = Form(...),
-    student_id: str = Form(...),
-    student_name: str = Form(...)
-):
-    """Démarrer une tentative de quiz"""
-    quiz = quiz_manager.get_quiz(quiz_id)
-    
-    if not quiz:
-        raise HTTPException(status_code=404, detail=f"Quiz avec ID {quiz_id} non trouvé")
-    
-    # Créer une nouvelle tentative
-    attempt = QuizAttempt(
-        id=str(uuid.uuid4()),
-        quiz_id=quiz_id,
-        student_id=student_id,
-        student_name=student_name,
-        answers=[-1] * len(quiz.questions),  # Initialiser avec des réponses vides
-        score=0.0,
-        completed=False,
-        started_at=datetime.now().isoformat()
-    )
-    
-    # Sauvegarder la tentative
-    quiz_manager.save_attempt(attempt)
-    
-    return {
-        "status": "success",
-        "attempt_id": attempt.id,
-        "quiz_id": quiz_id,
-        "student_id": student_id,
-        "started_at": attempt.started_at
-    }
-
-@app.post("/quizzes/attempts/{attempt_id}/submit")
-async def submit_quiz_attempt(
-    attempt_id: str,
-    answers: List[int] = Body(...)
-):
-    """Soumettre les réponses d'une tentative de quiz"""
-    attempt = quiz_manager.get_attempt(attempt_id)
-    
-    if not attempt:
-        raise HTTPException(status_code=404, detail=f"Tentative avec ID {attempt_id} non trouvée")
-    
-    # Mettre à jour les réponses
-    attempt.answers = answers
-    attempt.completed = True
-    attempt.completed_at = datetime.now().isoformat()
-    
-    # Sauvegarder la tentative
-    quiz_manager.save_attempt(attempt)
-    
-    # Calculer les résultats
-    results = quiz_manager.calculate_quiz_result(attempt_id)
-    
-    if not results:
-        raise HTTPException(status_code=500, detail="Erreur lors du calcul des résultats")
-    
-    return {
-        "status": "success",
-        "result": results
-    }
-
-@app.get("/quizzes/attempts/{attempt_id}")
-async def get_quiz_attempt(attempt_id: str):
-    """Récupérer les détails d'une tentative de quiz"""
-    attempt = quiz_manager.get_attempt(attempt_id)
-    
-    if not attempt:
-        raise HTTPException(status_code=404, detail=f"Tentative avec ID {attempt_id} non trouvée")
-    
-    return {"attempt": attempt}
-
-@app.get("/quizzes/results/{attempt_id}")
-async def get_quiz_results(attempt_id: str):
-    """Récupérer les résultats détaillés d'une tentative de quiz"""
-    results = quiz_manager.calculate_quiz_result(attempt_id)
-    
-    if not results:
-        raise HTTPException(status_code=404, detail=f"Résultats pour la tentative {attempt_id} non trouvés")
-    
-    return {"results": results}
-
-@app.get("/students/{student_id}/progress")
-async def get_student_progress(student_id: str):
-    """Récupérer le rapport de progression d'un élève"""
-    progress = quiz_manager.get_student_progress(student_id)
-    
-    if not progress:
-        raise HTTPException(status_code=404, detail=f"Données de progression pour l'élève {student_id} non trouvées")
-    
-    return {"progress": progress}
-
-@app.get("/subjects")
-async def list_subjects():
-    """Lister toutes les matières disponibles pour les quiz"""
-    quizzes = quiz_manager.list_quizzes()
-    subjects = set()
-    
-    for quiz in quizzes:
-        subjects.add(quiz.subject)
-    
-    return {"subjects": list(subjects)}
-
-@app.get("/grade-levels")
-async def list_grade_levels():
-    """Lister tous les niveaux scolaires disponibles pour les quiz"""
-    quizzes = quiz_manager.list_quizzes()
-    grade_levels = set()
-    
-    for quiz in quizzes:
-        grade_levels.add(quiz.grade_level)
-    
-    return {"grade_levels": list(grade_levels)}
-
-@app.delete("/api/quizzes/{quiz_id}")
-async def delete_quiz(quiz_id: str):
-    """Delete a specific quiz"""
-    try:
-        success = quiz_manager.delete_quiz(quiz_id)
-        if success:
-            return {"status": "success", "message": "Quiz deleted successfully"}
-        else:
-            raise HTTPException(status_code=404, detail="Quiz not found")
-    except Exception as e:
-        print(f"Error deleting quiz: {e}")
-        raise HTTPException(status_code=500, detail=f"Error deleting quiz: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn
